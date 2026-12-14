@@ -42,16 +42,6 @@ def edge_traversal_cost(
 
     Combines effective hazard travel time (infinite if blocked, scaled if
     smoky) with predicted congestion delay based on current occupancy.
-
-    Args:
-        graph: Directed campus graph.
-        u: Source node ID.
-        v: Target node ID.
-        hazard_state: Optional active HazardState tracking blockages and smoke.
-        occupancy: Optional live count of students currently on each edge.
-
-    Returns:
-        Estimated traversal cost in seconds, or float('inf') if impassable.
     """
     effective_time = get_effective_edge_time(graph, u, v, hazard_state)
     if effective_time == float("inf"):
@@ -62,7 +52,6 @@ def edge_traversal_cost(
 
     current_people = occupancy.get((u, v), 0)
     max_capacity = int(graph.edges[u, v]["max_capacity"])
-    # Estimate delay if one additional student enters this edge
     predicted_delay = congestion_delay(
         base_time=effective_time,
         occupancy=current_people + 1,
@@ -90,14 +79,7 @@ def admissible_heuristic(
     goal_exit: str,
     min_floor_drop_cost: float,
 ) -> float:
-    """Admissible A* heuristic estimating minimum remaining travel time.
-
-    Because campus_map.json has no (x, y) coordinates, nodes on the same floor
-    as the goal exit receive h(n) = 0.0 (which is always <= true remaining cost
-    and behaves identically to uniform-cost/Dijkstra search on that floor).
-    Nodes on a higher floor receive the minimum possible stairwell traversal
-    time needed to descend, which never overestimates true cost.
-    """
+    """Admissible A* heuristic estimating minimum remaining travel time."""
     if node == goal_exit:
         return 0.0
     node_floor = int(graph.nodes[node].get("floor", 1))
@@ -112,7 +94,7 @@ def build_routable_subgraph(
     hazard_state: Optional[HazardState] = None,
     occupancy: Optional[dict[tuple[str, str], int]] = None,
 ) -> nx.DiGraph:
-    """Create a view/copy of graph containing only passable edges with 'cost' weights."""
+    """Create a graph containing only passable edges with 'cost' weights."""
     routable = nx.DiGraph()
     for node, attrs in graph.nodes(data=True):
         routable.add_node(node, **attrs)
@@ -125,27 +107,47 @@ def build_routable_subgraph(
     return routable
 
 
+def astar_path_to_target_exit(
+    graph: nx.DiGraph,
+    source: str,
+    target_exit: str,
+    hazard_state: Optional[HazardState] = None,
+    occupancy: Optional[dict[tuple[str, str], int]] = None,
+) -> list[str]:
+    """Find the lowest-cost safe path from source to a specific target_exit using A*."""
+    if source not in graph:
+        raise KeyError(source)
+    if target_exit not in graph:
+        raise KeyError(target_exit)
+    if source == target_exit:
+        return [source]
+
+    routable = build_routable_subgraph(graph, hazard_state, occupancy)
+    min_drop = _min_stairwell_cost(graph)
+
+    try:
+        return list(
+            nx.astar_path(
+                routable,
+                source=source,
+                target=target_exit,
+                heuristic=lambda n, g: admissible_heuristic(
+                    routable, n, target_exit, min_drop
+                ),
+                weight="cost",
+            )
+        )
+    except nx.NetworkXNoPath as exc:
+        raise ValueError(f"No safe path from {source} to exit {target_exit}") from exc
+
+
 def astar_evacuation_path(
     graph: nx.DiGraph,
     source: str,
     hazard_state: Optional[HazardState] = None,
     occupancy: Optional[dict[tuple[str, str], int]] = None,
 ) -> list[str]:
-    """Find the lowest-cost safe path from source to any reachable exit using A*.
-
-    Args:
-        graph: Directed campus graph.
-        source: Current node ID of the evacuee.
-        hazard_state: Optional HazardState marking blocked and smoky edges.
-        occupancy: Optional live occupancy map for congestion-aware routing.
-
-    Returns:
-        Ordered list of node IDs from source to the best reachable exit.
-
-    Raises:
-        KeyError: If source is not present in the graph.
-        ValueError: If no exits exist or all exits are unreachable due to hazards.
-    """
+    """Find the lowest-cost safe path from source to any reachable exit using A*."""
     if source not in graph:
         raise KeyError(source)
 
@@ -212,26 +214,29 @@ def reroute_if_needed(
     hazard_state: Optional[HazardState] = None,
     occupancy: Optional[dict[tuple[str, str], int]] = None,
     force_replan: bool = False,
+    preferred_exit: Optional[str] = None,
 ) -> list[str]:
-    """Recalculate an A* evacuation path if the current route is blocked or replanning is forced.
-
-    Args:
-        graph: Directed campus graph.
-        current_node: Node where the student currently stands (or just arrived).
-        remaining_route: Student's planned nodes starting at current_node.
-        hazard_state: Active HazardState.
-        occupancy: Live edge occupancy counts.
-        force_replan: If True, recompute A* even if remaining_route is unblocked
-            (useful for adapting to smoke or heavy congestion).
-
-    Returns:
-        A valid node sequence from current_node to an exit.
-    """
+    """Recalculate an A* evacuation path if blocked or replanning is forced."""
     if not force_replan and remaining_route and remaining_route[0] == current_node:
         if is_route_valid(graph, remaining_route, hazard_state):
             return remaining_route
 
-    logger.debug("Rerouting student at %s via A*", current_node)
+    if preferred_exit is not None:
+        try:
+            return astar_path_to_target_exit(
+                graph=graph,
+                source=current_node,
+                target_exit=preferred_exit,
+                hazard_state=hazard_state,
+                occupancy=occupancy,
+            )
+        except ValueError:
+            logger.debug(
+                "Preferred exit %s unreachable from %s; falling back to any reachable exit",
+                preferred_exit,
+                current_node,
+            )
+
     return astar_evacuation_path(
         graph=graph,
         source=current_node,
