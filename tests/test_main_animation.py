@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from main import main, record_evacuation_frames
+from main import main, parse_args, record_evacuation_frames
 
 
 def map_path() -> Path:
@@ -30,8 +30,11 @@ def test_record_evacuation_frames_captures_full_timeline() -> None:
 
 
 def test_main_headless_cli_runs_cleanly(capsys) -> None:
-    """Running main.py with --headless must complete without GUI errors."""
-    main(["--students", "30", "--seed", "7", "--headless"])
+    """Running main.py with --headless and --speed must complete without GUI errors."""
+    args = parse_args(["--students", "30", "--seed", "7", "--speed", "2.0", "--headless"])
+    assert args.speed == 2.0
+
+    main(["--students", "30", "--seed", "7", "--speed", "2.0", "--headless"])
     captured = capsys.readouterr()
     assert "Simulation complete" in captured.out
     assert "Evacuated:" in captured.out
