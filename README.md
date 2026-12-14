@@ -4,6 +4,12 @@ An AI-driven discrete-event evacuation simulator built with **Python, NetworkX, 
 
 ---
 
+## Problem Statement
+
+During a campus building emergency (such as a sudden fire or smoke event), traditional static evacuation plans direct all occupants toward their geographically nearest exit. Under real-world crowd loads, this causes severe stairwell and exit bottlenecks, and leaves evacuees vulnerable when a primary corridor suddenly becomes impassable. **Campus Emergency Routing Simulator (`campus-evac-ai`)** solves this by combining global Constraint Satisfaction (CSP) load balancing with real-time, hazard- and congestion-aware A* dynamic rerouting.
+
+---
+
 ## Key AI & Simulation Features
 
 1. **Graph & Discrete-Event Simulation (`src/baseline.py`, `src/simulator.py`)**
@@ -23,11 +29,18 @@ An AI-driven discrete-event evacuation simulator built with **Python, NetworkX, 
 
 5. **Comparative Evaluation & Live Visualization (`evaluation/benchmark.py`, `main.py`)**
    - Benchmarks **Baseline (Dijkstra)** vs. **Dynamic A*** vs. **Full AI (CSP + A*)** across 50, 100, and 150 students over 10 randomized hazard seeds.
-   - Provides a live 2-floor Matplotlib animation (`main.py`) with real-time HUD metrics.
+   - Provides a live 2-floor Matplotlib animation (`main.py`) with real-time HUD metrics and map legend.
 
 ---
 
-## Project Structure
+## Project Documentation & Structure
+
+- [`AGENTS.md`](AGENTS.md) — Repository conventions, architecture rules, and AI agent guidelines
+- [`DECISIONS.md`](DECISIONS.md) — Key architectural decisions, alternatives considered, and trade-offs
+- [`FLOW.md`](FLOW.md) — End-to-end system workflow, data-flow diagram, and course concept mapping
+- [`AI_USAGE.md`](AI_USAGE.md) — AI-assisted development workflow, prompts, and validation log
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — Team roles and module ownership breakdown
+- [`REFLECTION.md`](REFLECTION.md) — Engineering challenges, system limitations, and future improvements
 
 ```text
 campus-evac-ai/
@@ -46,4 +59,5 @@ campus-evac-ai/
 │   └── comparison_chart.png     # Side-by-side performance comparison chart
 ├── tests/                       # 30 automated pytest unit & integration tests
 ├── main.py                      # Live 2-floor Matplotlib evacuation animation & CLI
-└── requirements.txt             # Python dependencies
+├── requirements.txt             # Python dependencies
+└── .env.example                 # Environment configuration template
