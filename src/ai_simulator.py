@@ -99,7 +99,7 @@ def _dynamic_walk_to_exit(
     """SimPy process moving one student with node-by-node A* replanning and optional CSP/Resource gates."""
     current_node = origin
     try:
-        if preferred_exit is not None:
+        if preferred_exit is not None and not hazard_state.active:
             try:
                 route = astar_path_to_target_exit(
                     graph=graph,
@@ -129,6 +129,8 @@ def _dynamic_walk_to_exit(
 
     while len(route) >= 2:
         old_route = list(route)
+        # Once a hazard triggers, release initial CSP exit lock so students can dynamically switch exits
+        active_target = None if hazard_state.active else preferred_exit
         try:
             route = reroute_if_needed(
                 graph=graph,
@@ -137,7 +139,7 @@ def _dynamic_walk_to_exit(
                 hazard_state=hazard_state,
                 occupancy=occupancy,
                 force_replan=replan_on_congestion,
-                preferred_exit=preferred_exit,
+                preferred_exit=active_target,
             )
         except ValueError:
             logger.debug("Student at %s trapped with no safe exit path", current_node)
@@ -162,10 +164,8 @@ def _dynamic_walk_to_exit(
         capacity = int(graph.edges[current_node, next_node]["max_capacity"])
 
         if edge_resources is not None and key in edge_resources:
-            # Enforce strict runtime capacity via SimPy Resource gate
             with edge_resources[key].request() as req:
                 yield req
-                # Re-verify edge did not become blocked while waiting in queue
                 effective_base = get_effective_edge_time(
                     graph, current_node, next_node, hazard_state
                 )
@@ -289,7 +289,6 @@ def run_full_ai_evacuation(
     rng = random.Random(seed)
     origins = spawn_classrooms(classrooms, student_count, rng)
 
-    # Step 1: Solve global CSP exit assignment to balance load across E1 and E2
     csp_plan = solve_exit_allocation(graph=graph, student_locations=origins)
 
     env = simpy.Environment()
@@ -308,7 +307,6 @@ def run_full_ai_evacuation(
         )
     )
 
-    # Step 2: Create SimPy Resource capacity gates on bottleneck edges (stairwells & exit corridors)
     edge_resources: dict[tuple[str, str], simpy.Resource] = {}
     for u, v, attrs in graph.edges(data=True):
         u_type = graph.nodes[u].get("type")
