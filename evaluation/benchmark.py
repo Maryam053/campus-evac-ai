@@ -2,7 +2,7 @@
 
 Runs multi-seed evacuation trials across different student crowd sizes
 (default: 50, 100, 150 students) under identical hazard scenarios, exports
-metrics to CSV, and saves a Matplotlib comparison chart.
+metrics to CSV, and saves an annotated Matplotlib comparison chart.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")  # Non-interactive backend so charts save cleanly in headless/CI runs
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import simpy
@@ -51,6 +51,7 @@ class TrialSummary:
     trials: int
     mean_evac_time: float
     std_evac_time: float
+    time_saved_vs_baseline: float
     mean_evacuated_pct: float
     mean_stuck_count: float
     mean_reroutes: float
@@ -64,11 +65,7 @@ def _run_baseline_under_hazard(
     smoke_probability: float = DEFAULT_SMOKE_PROBABILITY,
     smoke_multiplier: float = DEFAULT_SMOKE_MULTIPLIER,
 ) -> tuple[int, int, float]:
-    """Simulate blind Dijkstra baseline routes when the exact same hazard occurs.
-
-    Students follow fixed Dijkstra paths chosen at t = 0. If a hallway blocks
-    ahead of them, they cannot enter the blocked edge and become stuck.
-    """
+    """Simulate blind Dijkstra baseline routes when the exact same hazard occurs."""
     graph = load_campus_graph(config_path)
     classrooms = classroom_ids(graph)
     rng = random.Random(seed)
@@ -123,9 +120,9 @@ def run_benchmark(
     seeds: list[int] | None = None,
     output_dir: Path | None = None,
 ) -> list[TrialSummary]:
-    """Execute multi-seed comparison across Baseline, Dynamic A*, and Full AI."""
+    """Execute 10-trial multi-seed comparison across Baseline, Dynamic A*, and Full AI."""
     counts = student_counts or [50, 100, 150]
-    trial_seeds = seeds or [10, 20, 30, 40, 50]
+    trial_seeds = seeds or list(range(1, 11))
     out_dir = output_dir or (PROJECT_ROOT / "evaluation")
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -154,14 +151,19 @@ def run_benchmark(
             full_stuck.append(float(f_res.stuck_count))
             full_reroutes.append(float(f_res.reroute_events))
 
+        mean_base_t = float(np.mean(base_times))
+        mean_astar_t = float(np.mean(astar_times))
+        mean_full_t = float(np.mean(full_times))
+
         summaries.extend(
             [
                 TrialSummary(
                     strategy="Baseline (Dijkstra)",
                     student_count=count,
                     trials=len(trial_seeds),
-                    mean_evac_time=float(np.mean(base_times)),
+                    mean_evac_time=mean_base_t,
                     std_evac_time=float(np.std(base_times)),
+                    time_saved_vs_baseline=0.0,
                     mean_evacuated_pct=float(np.mean(base_evac_pcts)),
                     mean_stuck_count=float(np.mean(base_stuck)),
                     mean_reroutes=0.0,
@@ -170,8 +172,9 @@ def run_benchmark(
                     strategy="Dynamic A*",
                     student_count=count,
                     trials=len(trial_seeds),
-                    mean_evac_time=float(np.mean(astar_times)),
+                    mean_evac_time=mean_astar_t,
                     std_evac_time=float(np.std(astar_times)),
+                    time_saved_vs_baseline=mean_base_t - mean_astar_t,
                     mean_evacuated_pct=float(np.mean(astar_evac_pcts)),
                     mean_stuck_count=float(np.mean(astar_stuck)),
                     mean_reroutes=float(np.mean(astar_reroutes)),
@@ -180,8 +183,9 @@ def run_benchmark(
                     strategy="Full AI (CSP + A*)",
                     student_count=count,
                     trials=len(trial_seeds),
-                    mean_evac_time=float(np.mean(full_times)),
+                    mean_evac_time=mean_full_t,
                     std_evac_time=float(np.std(full_times)),
+                    time_saved_vs_baseline=mean_base_t - mean_full_t,
                     mean_evacuated_pct=float(np.mean(full_evac_pcts)),
                     mean_stuck_count=float(np.mean(full_stuck)),
                     mean_reroutes=float(np.mean(full_reroutes)),
@@ -199,6 +203,7 @@ def run_benchmark(
                 "Trials",
                 "Mean_Evac_Time_s",
                 "Std_Evac_Time_s",
+                "Time_Saved_vs_Baseline_s",
                 "Mean_Evacuated_Pct",
                 "Mean_Stuck_Students",
                 "Mean_Reroute_Events",
@@ -212,6 +217,7 @@ def run_benchmark(
                     row.trials,
                     f"{row.mean_evac_time:.2f}",
                     f"{row.std_evac_time:.2f}",
+                    f"{row.time_saved_vs_baseline:.2f}",
                     f"{row.mean_evacuated_pct:.1f}",
                     f"{row.mean_stuck_count:.1f}",
                     f"{row.mean_reroutes:.1f}",
@@ -227,13 +233,13 @@ def _save_comparison_chart(
     counts: list[int],
     chart_path: Path,
 ) -> None:
-    """Save side-by-side Matplotlib bar charts for evacuation success and time."""
+    """Save side-by-side Matplotlib bar charts with data labels."""
     strategies = ["Baseline (Dijkstra)", "Dynamic A*", "Full AI (CSP + A*)"]
     colors = ["#d9534f", "#f0ad4e", "#5cb85c"]
 
-    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
     x = np.arange(len(counts))
-    width = 0.25
+    width = 0.26
 
     for idx, (strat, color) in enumerate(zip(strategies, colors)):
         evac_pcts = [
@@ -253,23 +259,49 @@ def _save_comparison_chart(
             for c in counts
         ]
         offset = (idx - 1) * width
-        axes[0].bar(x + offset, evac_pcts, width, label=strat, color=color)
-        axes[1].bar(x + offset, evac_times, width, label=strat, color=color)
+        bars_pct = axes[0].bar(x + offset, evac_pcts, width, label=strat, color=color)
+        bars_time = axes[1].bar(x + offset, evac_times, width, label=strat, color=color)
+
+        for bar in bars_pct:
+            h = bar.get_height()
+            axes[0].annotate(
+                f"{h:.1f}%",
+                xy=(bar.get_x() + bar.get_width() / 2, h),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=8,
+            )
+        for bar in bars_time:
+            h = bar.get_height()
+            axes[1].annotate(
+                f"{h:.1f}s",
+                xy=(bar.get_x() + bar.get_width() / 2, h),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=8,
+            )
 
     axes[0].set_title("Students Safely Evacuated (%)")
     axes[0].set_xticks(x)
     axes[0].set_xticklabels([f"{c} Students" for c in counts])
-    axes[0].set_ylim(0, 110)
+    axes[0].set_ylim(0, 115)
     axes[0].set_ylabel("Evacuated (%)")
-    axes[0].legend()
+    axes[0].grid(axis="y", linestyle="--", alpha=0.4)
+    axes[0].legend(loc="lower left")
 
     axes[1].set_title("Mean Evacuation Time (seconds)")
     axes[1].set_xticks(x)
     axes[1].set_xticklabels([f"{c} Students" for c in counts])
+    axes[1].set_ylim(0, max(s.mean_evac_time for s in summaries) * 1.18)
     axes[1].set_ylabel("Time (s)")
-    axes[1].legend()
+    axes[1].grid(axis="y", linestyle="--", alpha=0.4)
+    axes[1].legend(loc="upper left")
 
-    fig.suptitle("Campus Emergency Evacuation Benchmark (With t=10s Hallway Hazard)")
+    fig.suptitle("Campus Emergency Evacuation Benchmark (10 Trials, t=10s Hallway Hazard)")
     fig.tight_layout()
     fig.savefig(chart_path, dpi=150)
     plt.close(fig)
@@ -281,15 +313,16 @@ def main() -> None:
     map_file = PROJECT_ROOT / "configs" / "campus_map.json"
     results = run_benchmark(map_file)
 
-    print("\n=== CAMPUS EVACUATION BENCHMARK RESULTS ===")
+    print("\n=== CAMPUS EVACUATION BENCHMARK RESULTS (10 TRIALS) ===")
     print(
-        f"{'Strategy':<22} | {'Students':>8} | {'Time (s)':>10} | {'Evacuated %':>11} | {'Stuck':>6} | {'Reroutes':>8}"
+        f"{'Strategy':<22} | {'Students':>8} | {'Time (s)':>9} | {'Saved (s)':>9} | {'Evac %':>7} | {'Stuck':>6} | {'Reroutes':>8}"
     )
-    print("-" * 78)
+    print("-" * 86)
     for r in results:
         print(
-            f"{r.strategy:<22} | {r.student_count:>8} | {r.mean_evac_time:>10.2f} | "
-            f"{r.mean_evacuated_pct:>10.1f}% | {r.mean_stuck_count:>6.1f} | {r.mean_reroutes:>8.1f}"
+            f"{r.strategy:<22} | {r.student_count:>8} | {r.mean_evac_time:>9.2f} | "
+            f"{r.time_saved_vs_baseline:>9.2f} | {r.mean_evacuated_pct:>6.1f}% | "
+            f"{r.mean_stuck_count:>6.1f} | {r.mean_reroutes:>8.1f}"
         )
     print("\nSaved CSV to evaluation/benchmark_results.csv")
     print("Saved chart to evaluation/comparison_chart.png")
