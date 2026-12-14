@@ -8,6 +8,7 @@ Usage:
     python main.py                  # Opens live 2-floor evacuation window
     python main.py --students 80    # Customize student count
     python main.py --seed 42        # Reproduce a specific hazard scenario
+    python main.py --speed 2.0      # Run playback 2x faster
     python main.py --headless       # Run simulation without GUI popup
 """
 
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Optional
 
 import matplotlib.animation as animation
+from matplotlib.lines import Line2D
 import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
@@ -91,7 +93,6 @@ def _node_xy(graph: nx.DiGraph, node: str) -> tuple[int, float, float]:
     if node in NODE_POSITIONS:
         x, y = NODE_POSITIONS[node]
     else:
-        # Fallback deterministic layout if custom map nodes are added
         idx = abs(hash(node)) % 10
         x, y = float(idx), float((idx * 3) % 5)
     return floor, x, y
@@ -136,8 +137,6 @@ def record_evacuation_frames(
                 env, capacity=max(1, int(attrs["max_capacity"]))
             )
 
-    # Track live movement segment per student for smooth position interpolation
-    # agent_state[i] = (u, v, start_t, end_t, status)
     agent_state: dict[int, tuple[str, str, float, float, str]] = {
         i: (origin, origin, 0.0, 0.0, "active") for i, origin in enumerate(origins)
     }
@@ -295,9 +294,17 @@ def animate_evacuation(
     frames: list[SimulationFrame],
     interval_ms: int = 120,
 ) -> None:
-    """Render a side-by-side 2-floor Matplotlib FuncAnimation of the evacuation."""
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+    """Render a side-by-side 2-floor Matplotlib FuncAnimation with legend."""
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6.4))
     floor_titles = {1: "Floor 1 (Ground Floor & Exits)", 2: "Floor 2 (Upper Classrooms)"}
+
+    legend_handles = [
+        Line2D([0], [0], marker="o", color="w", label="Student", markerfacecolor="#007bff", markersize=7),
+        Line2D([0], [0], marker="^", color="w", label="Safe Exit", markerfacecolor="#2ecc71", markersize=9),
+        Line2D([0], [0], marker="D", color="w", label="Stairwell", markerfacecolor="#9b59b6", markersize=8),
+        Line2D([0], [0], marker="s", color="w", label="Smoky Hallway", markerfacecolor="#f0ad4e", markersize=8),
+        Line2D([0], [0], marker="X", color="w", label="Blocked Hallway", markerfacecolor="#d9534f", markersize=9),
+    ]
 
     def draw_floor_base(ax, floor_num: int, frame: SimulationFrame) -> None:
         ax.clear()
@@ -307,7 +314,6 @@ def animate_evacuation(
         ax.set_xticks([])
         ax.set_yticks([])
 
-        # Draw edges on this floor
         seen_pairs: set[tuple[str, str]] = set()
         for u, v in graph.edges():
             pair = tuple(sorted((u, v)))
@@ -332,7 +338,6 @@ def animate_evacuation(
 
             ax.plot([x_u, x_v], [y_u, y_v], color=color, linewidth=lw, linestyle=ls, zorder=1)
 
-        # Draw nodes on this floor
         for node, attrs in graph.nodes(data=True):
             f_n, x_n, y_n = _node_xy(graph, node)
             if f_n != floor_num:
@@ -364,7 +369,6 @@ def animate_evacuation(
                 zorder=4,
             )
 
-        # Draw students on this floor with tiny jitter so overlapping dots are visible
         active_pts = []
         stuck_pts = []
         for idx, (fl, x_s, y_s, status) in enumerate(frame.student_positions):
@@ -385,7 +389,6 @@ def animate_evacuation(
                 c="#007bff",
                 s=35,
                 alpha=0.85,
-                label="Evacuating Student",
                 zorder=5,
             )
         if stuck_pts:
@@ -396,7 +399,6 @@ def animate_evacuation(
                 c="#c0392b",
                 marker="x",
                 s=45,
-                label="Trapped by Hazard",
                 zorder=6,
             )
 
@@ -424,9 +426,9 @@ def animate_evacuation(
         interval=interval_ms,
         repeat=False,
     )
-    # Keep reference to prevent garbage collection before display
     fig._ani = ani  # type: ignore[attr-defined]
-    fig.tight_layout(rect=(0, 0, 1, 0.90))
+    fig.legend(handles=legend_handles, loc="lower center", ncol=5, frameon=True, fontsize=9)
+    fig.tight_layout(rect=(0, 0.06, 1, 0.90))
     plt.show()
 
 
@@ -460,6 +462,12 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         help="Simulation timestamp (seconds) when hallway hazard triggers (default: 10.0)",
     )
     parser.add_argument(
+        "--speed",
+        type=float,
+        default=1.0,
+        help="Animation playback speed multiplier (default: 1.0)",
+    )
+    parser.add_argument(
         "--headless",
         action="store_true",
         help="Run simulation and print summary without opening Matplotlib GUI window",
@@ -487,7 +495,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     )
 
     if not args.headless:
-        animate_evacuation(graph, frames)
+        interval_ms = max(20, int(120 / max(0.1, args.speed)))
+        animate_evacuation(graph, frames, interval_ms=interval_ms)
 
 
 if __name__ == "__main__":
