@@ -1,0 +1,10 @@
+Strategy,Students,Trials,Mean_Evac_Time_s,Std_Evac_Time_s,Time_Saved_vs_Baseline_s,Mean_Evacuated_Pct,Mean_Stuck_Students,Mean_Reroute_Events
+Baseline (Dijkstra),50,10,70.04,7.18,0.00,100.0,0.0,0.0
+Dynamic A*,50,10,70.04,7.18,0.00,100.0,0.0,0.0
+Full AI (CSP + A*),50,10,75.38,7.84,-5.34,99.8,0.1,0.0
+Baseline (Dijkstra),100,10,120.99,12.85,0.00,97.3,2.7,0.0
+Dynamic A*,100,10,120.99,12.85,0.00,97.3,2.7,0.4
+Full AI (CSP + A*),100,10,113.40,12.52,7.59,93.2,6.8,0.0
+Baseline (Dijkstra),150,10,157.71,19.33,0.00,93.7,9.4,0.0
+Dynamic A*,150,10,157.71,19.33,0.00,93.7,9.4,1.8
+Full AI (CSP + A*),150,10,143.96,24.04,13.75,87.8,18.3,22.6
